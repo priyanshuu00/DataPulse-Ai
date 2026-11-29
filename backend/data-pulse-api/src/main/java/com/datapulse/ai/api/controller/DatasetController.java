@@ -216,7 +216,9 @@ public class DatasetController {
     @GetMapping({"/{id}/versions/{versionId}/preview", "/{id}/preview"})
     public ResponseEntity<java.util.Map<String, Object>> getDatasetPreview(
             @PathVariable("id") UUID id,
-            @PathVariable(value = "versionId", required = false) UUID versionId) {
+            @PathVariable(value = "versionId", required = false) UUID versionId,
+            @RequestParam(name = "limit", defaultValue = "10") int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 1000));
         requireDataset(id);
         UUID targetVersionId = versionId;
         if (targetVersionId != null) {
@@ -252,7 +254,7 @@ public class DatasetController {
                         try (com.fasterxml.jackson.core.JsonParser parser = objectMapper.getFactory().createParser(is)) {
                             com.fasterxml.jackson.core.JsonToken token = parser.nextToken();
                             if (token == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
-                                while (parser.nextToken() == com.fasterxml.jackson.core.JsonToken.START_OBJECT && rows.size() < 10) {
+                                while (parser.nextToken() == com.fasterxml.jackson.core.JsonToken.START_OBJECT && rows.size() < safeLimit) {
                                     com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(parser);
                                     java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
                                     for (String col : columnNames) {
@@ -297,7 +299,7 @@ public class DatasetController {
                             if (header != null) {
                                 String line;
                                 int count = 0;
-                                while ((line = reader.readLine()) != null && count < 10) {
+                                while ((line = reader.readLine()) != null && count < safeLimit) {
                                     java.util.List<String> parts = com.datapulse.ai.core.services.DynamicSchemaInferenceService.parseCsvLine(line);
                                     java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
                                     for (int c = 0; c < columnNames.size(); c++) {

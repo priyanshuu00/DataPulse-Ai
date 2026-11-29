@@ -71,7 +71,8 @@ export const datasetService = {
 
   getPreview: async (
     id: string,
-    versionId?: string
+    versionId?: string,
+    limit?: number
   ): Promise<{ columns: string[]; rows: Record<string, unknown>[] }> => {
     const url = versionId
       ? `/datasets/${id}/versions/${versionId}/preview`
@@ -79,7 +80,7 @@ export const datasetService = {
     const { data } = await apiClient.get<{
       columns: string[];
       rows: Record<string, unknown>[];
-    }>(url);
+    }>(url, { params: limit ? { limit } : undefined });
     return data;
   },
 

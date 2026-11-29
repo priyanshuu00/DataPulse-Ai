@@ -8,6 +8,7 @@ import {
   Sparkles,
   Table as TableIcon,
   FileSpreadsheet,
+  ChartSpline,
   ArrowLeft,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -16,12 +17,13 @@ import { recommendationService } from '../../../services/recommendation.service'
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ProcessingStatusStepper } from '../../uploads/components/ProcessingStatusStepper';
 import { SchemaViewer } from './SchemaViewer';
+import { DatasetVisualizeTab } from './DatasetVisualizeTab';
 import { RecommendationInspector } from '../../recommendations/components/RecommendationInspector';
 import { CardSkeleton, TableSkeleton } from '../../../components/ui/Skeletons';
 import { formatDate, formatBytes } from '../../../lib/utils';
 import { VersionStatus } from '../../../types/dataset';
 
-type TabType = 'overview' | 'schema' | 'preview' | 'versions' | 'ai';
+type TabType = 'overview' | 'schema' | 'preview' | 'visualize' | 'versions' | 'ai';
 
 export function DatasetDetailView({ datasetId }: { datasetId: string }) {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
@@ -66,6 +68,18 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
     queryKey: ['dataset-preview', datasetId, versionId],
     queryFn: () => datasetService.getPreview(datasetId, versionId!),
     enabled: !!datasetId && !!versionId && isVersionReady && activeTab === 'preview',
+  });
+
+  // Fetch up to 1,000 sampled rows for the Visualize tab (charts aggregate client-side)
+  const {
+    data: visualizePreview,
+    isLoading: isVisualizeLoading,
+    isError: isVisualizeError,
+    error: visualizeError,
+  } = useQuery({
+    queryKey: ['dataset-visualize', datasetId, versionId, 1000],
+    queryFn: () => datasetService.getPreview(datasetId, versionId!, 1000),
+    enabled: !!datasetId && !!versionId && isVersionReady && activeTab === 'visualize',
   });
 
   // Fetch Recommendations
@@ -117,6 +131,7 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
           { id: 'overview', label: 'Overview', icon: Database },
           { id: 'schema', label: 'Schema & Columns', icon: TableIcon },
           { id: 'preview', label: 'File Preview (First 20 Rows)', icon: FileSpreadsheet },
+          { id: 'visualize', label: 'Visualize', icon: ChartSpline },
           { id: 'versions', label: 'Version History', icon: History },
           { id: 'ai', label: 'AI Quality Recommendations', icon: Sparkles },
         ].map((tab) => {
@@ -281,6 +296,39 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
           ) : (
             <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
               No preview rows available for this dataset version.
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'visualize' && (
+        <div>
+          {!latestVersion ? (
+            <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
+              No version uploaded yet for this dataset.
+            </div>
+          ) : !isVersionReady ? (
+            <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
+              {latestVersion.status === 'FAILED'
+                ? 'Visualization unavailable because processing failed for the latest version.'
+                : `Latest version is currently ${latestVersion.status}. Charts will be available once processing reaches READY.`}
+            </div>
+          ) : isVisualizeLoading || isSchemaLoading ? (
+            <TableSkeleton rows={8} />
+          ) : isVisualizeError ? (
+            <div className="p-6 text-center border border-dashed border-rose-500/40 rounded-lg font-mono text-xs text-rose-500">
+              Failed to load chart data: {visualizeError instanceof Error ? visualizeError.message : 'Unexpected API error'}
+            </div>
+          ) : visualizePreview && visualizePreview.rows.length > 0 ? (
+            <DatasetVisualizeTab
+              key={versionId}
+              columns={schema?.columns || []}
+              rows={visualizePreview.rows}
+              rowCount={latestVersion.rowCount}
+            />
+          ) : (
+            <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
+              No preview rows available to visualize for this dataset version.
             </div>
           )}
         </div>

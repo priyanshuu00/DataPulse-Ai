@@ -130,3 +130,6 @@ VERSION
 testing/*.csv
 testing/*.txt
 testing/*.md
+
+.planning/
+testing/.tmp/

@@ -38,6 +38,9 @@ buildNumber.properties
 # Gradle
 .gradle/
 build/
+
+# Local fallback storage
+.data/
 !gradle/wrapper/gradle-wrapper.jar
 
 # IntelliJ IDEA
@@ -99,3 +102,31 @@ Thumbs.db
 
 # Freebuff
 .freebuff/
+
+# Local AI / IDE tooling metadata
+.agent/
+.agents/
+.cloud-attachments/
+.gemini/
+.gsd/
+model_capabilities.yaml
+skills-lock.json
+
+# Runtime logs & scratch test artifacts
+testing/*.log
+testing/demo_data/
+backend/testing/
+probe.csv
+start-datapulse.ps1
+
+# Local tooling & agent artifacts
+adapters/
+scripts/
+GSD-STYLE.md
+PROJECT_RULES.md
+VERSION
+
+# Large test files & scratch reports in testing/
+testing/*.csv
+testing/*.txt
+testing/*.md

@@ -20,7 +20,7 @@ public class DatasetSchemaEntity {
 
     // mappedBy: ColumnMetadataEntity.schema owns the FK. A unidirectional @JoinColumn
     // here caused children to be inserted before the parent, breaking schema_id NOT NULL.
-    @OneToMany(mappedBy = "schema", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
+    @OneToMany(mappedBy = "schema", cascade = CascadeType.ALL, fetch = FetchType.EAGER)
     private List<ColumnMetadataEntity> columns;
 
     public DatasetSchemaEntity() {}

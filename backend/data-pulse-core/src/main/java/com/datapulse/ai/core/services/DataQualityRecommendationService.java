@@ -4,6 +4,7 @@ import com.datapulse.ai.core.domain.DatasetSchema;
 import com.datapulse.ai.core.domain.RuleRecommendation;
 import com.datapulse.ai.core.ports.AiServicePort;
 import com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort;
+import com.datapulse.ai.shared.exception.ResourceNotFoundException;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,7 +26,7 @@ public class DataQualityRecommendationService {
 
     public List<RuleRecommendation> generateRecommendations(UUID versionId) {
         DatasetSchema schema = schemaRepositoryPort.findByVersionId(versionId)
-                .orElseThrow(() -> new IllegalArgumentException("No schema found for version: " + versionId));
+                .orElseThrow(() -> new ResourceNotFoundException("DatasetSchema", versionId));
 
         // 1. Deterministic Engine runs offline/locally
         List<RuleRecommendation> deterministicRules = deterministicRuleEngine.generateRules(schema);

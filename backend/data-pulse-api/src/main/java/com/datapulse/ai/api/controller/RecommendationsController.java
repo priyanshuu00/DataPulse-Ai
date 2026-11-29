@@ -6,13 +6,16 @@ import com.datapulse.ai.core.ports.DatasetRepository;
 import com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort;
 import com.datapulse.ai.core.services.DataQualityRecommendationService;
 import com.datapulse.ai.shared.dto.RuleRecommendationResponse;
+import com.datapulse.ai.shared.exception.ResourceNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/recommendations")
@@ -32,31 +35,44 @@ public class RecommendationsController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RuleRecommendationResponse>> getAllRecommendations() {
+    public ResponseEntity<List<RuleRecommendationResponse>> getAllRecommendations(
+            @RequestParam(value = "versionId", required = false) UUID versionId) {
+
+        if (versionId != null) {
+            datasetRepository.findVersionById(versionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("DatasetVersion", versionId));
+            List<RuleRecommendation> rules = recommendationService.generateRecommendations(versionId);
+            List<RuleRecommendationResponse> responses = rules.stream()
+                    .map(this::mapToResponse)
+                    .toList();
+            return ResponseEntity.ok(responses);
+        }
+
         List<DatasetVersion> allVersions = datasetRepository.findAllVersions();
         List<RuleRecommendationResponse> responses = new ArrayList<>();
 
         for (DatasetVersion v : allVersions) {
-            if (v.schemaId() != null || schemaRepositoryPort.findByVersionId(v.id()).isPresent()) {
-                try {
-                    List<RuleRecommendation> rules = recommendationService.generateRecommendations(v.id());
-                    for (RuleRecommendation r : rules) {
-                        responses.add(new RuleRecommendationResponse(
-                                r.id(),
-                                r.rule().columnName(),
-                                r.rule().ruleType(),
-                                r.rule().parameters(),
-                                r.explanation(),
-                                r.confidenceScore(),
-                                r.source().name(),
-                                r.generatedAt()
-                        ));
-                    }
-                } catch (Exception ignored) {
+            if (schemaRepositoryPort.findByVersionId(v.id()).isPresent()) {
+                List<RuleRecommendation> rules = recommendationService.generateRecommendations(v.id());
+                for (RuleRecommendation r : rules) {
+                    responses.add(mapToResponse(r));
                 }
             }
         }
 
         return ResponseEntity.ok(responses);
+    }
+
+    private RuleRecommendationResponse mapToResponse(RuleRecommendation r) {
+        return new RuleRecommendationResponse(
+                r.id(),
+                r.rule().columnName(),
+                r.rule().ruleType(),
+                r.rule().parameters(),
+                r.explanation(),
+                r.confidenceScore(),
+                r.source().name(),
+                r.generatedAt()
+        );
     }
 }

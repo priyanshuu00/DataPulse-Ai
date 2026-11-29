@@ -1,9 +1,17 @@
 server:
-  port: 8081
+  port: ${SERVER_PORT:8081}
+  tomcat:
+    max-swallow-size: ${TOMCAT_MAX_SWALLOW_SIZE:536870912}
 
 spring:
   application:
     name: data-pulse-api
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: ${SPRING_SERVLET_MULTIPART_MAX_FILE_SIZE:500MB}
+      max-request-size: ${SPRING_SERVLET_MULTIPART_MAX_REQUEST_SIZE:510MB}
+      resolve-lazily: false
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:h2:mem:datapulse_db;DB_CLOSE_DELAY=-1;MODE=PostgreSQL}
     username: ${SPRING_DATASOURCE_USERNAME:sa}
@@ -12,7 +20,9 @@ spring:
   h2:
     console:
       enabled: true
+      path: /h2-console
   jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
     hibernate:
       ddl-auto: update
     show-sql: false
@@ -48,6 +58,14 @@ datapulse:
   kafka:
     topics:
       dataset-events: datapulse.datasets.events
+      dataset-events-dlq: datapulse.datasets.events.DLT
+  outbox:
+    poller:
+      enabled: true
+      delay-ms: 5000
+      max-retries: 50
+      batch-size: 50
+      in-flight-timeout-seconds: 15
 
 management:
   endpoints:

@@ -8,6 +8,8 @@ import com.datapulse.ai.infrastructure.entity.DatasetEntity;
 import com.datapulse.ai.infrastructure.entity.DatasetVersionEntity;
 import com.datapulse.ai.infrastructure.mapper.DatasetMapper;
 
+import org.springframework.transaction.annotation.Transactional;
+
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -70,11 +72,14 @@ public class PostgresDatasetRepository implements DatasetRepository {
     }
 
     @Override
+    @Transactional
     public void deleteById(UUID id) {
-        // Soft delete logic
+        // Soft delete dataset and cascade soft deletion to all associated versions
         springDataRepository.findById(id).ifPresent(entity -> {
-            entity.setDeletedAt(Instant.now());
+            Instant now = Instant.now();
+            entity.setDeletedAt(now);
             springDataRepository.save(entity);
+            versionRepository.softDeleteByDatasetId(id, now);
         });
     }
 
@@ -126,5 +131,24 @@ public class PostgresDatasetRepository implements DatasetRepository {
     @Override
     public long getTotalStorageBytes() {
         return versionRepository.getTotalStorageBytes();
+    }
+
+    @Override
+    @Transactional
+    public boolean updateVersionStatusConditionally(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus) {
+        return versionRepository.updateStatusConditionally(versionId, newStatus, expectedStatus, Instant.now()) > 0;
+    }
+
+    @Override
+    @Transactional
+    public boolean completeVersionProcessing(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus, UUID schemaId, Long rowCount) {
+        return versionRepository.completeVersionProcessing(versionId, newStatus, expectedStatus, schemaId, rowCount, Instant.now()) > 0;
+    }
+
+    @Override
+    public List<DatasetVersion> findStaleVersions(List<VersionStatus> statuses, Instant threshold) {
+        return versionRepository.findStaleVersions(statuses, threshold).stream()
+                .map(mapper::toDomain)
+                .collect(Collectors.toList());
     }
 }

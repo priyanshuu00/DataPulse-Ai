@@ -13,5 +13,7 @@ public record DatasetVersionResponse(
     Long size,
     String checksum,
     String status,
+    Long rowCount,
+    UUID schemaId,
     Instant createdAt
 ) {}

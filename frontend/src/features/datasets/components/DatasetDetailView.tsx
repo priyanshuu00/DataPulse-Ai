@@ -47,12 +47,25 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
 
   const latestVersion = versions && versions.length > 0 ? versions[versions.length - 1] : null;
   const versionId = latestVersion?.id;
+  const isVersionReady = latestVersion?.status === 'READY';
 
   // Fetch Schema
   const { data: schema, isLoading: isSchemaLoading } = useQuery({
     queryKey: ['dataset-schema', datasetId, versionId],
     queryFn: () => (versionId ? datasetService.getSchema(datasetId, versionId) : null),
     enabled: !!versionId,
+  });
+
+  // Fetch Tabular Preview
+  const {
+    data: preview,
+    isLoading: isPreviewLoading,
+    isError: isPreviewError,
+    error: previewError,
+  } = useQuery({
+    queryKey: ['dataset-preview', datasetId, versionId],
+    queryFn: () => datasetService.getPreview(datasetId, versionId!),
+    enabled: !!datasetId && !!versionId && isVersionReady && activeTab === 'preview',
   });
 
   // Fetch Recommendations
@@ -189,40 +202,85 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
             <h3 className="text-xs font-mono font-bold text-slate-700 dark:text-slate-300 uppercase">
               Data Sample Preview
             </h3>
-            {schema?.columns && (
+            {isVersionReady && preview && preview.columns.length > 0 && (
               <span className="text-[11px] font-mono text-slate-400">
-                {schema.columns.length} Inferred Columns
+                {preview.columns.length} Columns · Showing {preview.rows.length} {preview.rows.length === 1 ? 'Row' : 'Rows'}
               </span>
             )}
           </div>
-          {schema?.columns && schema.columns.length > 0 ? (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs font-mono border">
-                <thead className="bg-slate-50 dark:bg-slate-900 border-b">
+          {!latestVersion ? (
+            <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
+              No version uploaded yet for this dataset.
+            </div>
+          ) : !isVersionReady ? (
+            <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
+              {latestVersion.status === 'FAILED'
+                ? 'Preview unavailable because processing failed for the latest version.'
+                : `Latest version is currently ${latestVersion.status}. Live data preview will be available once processing reaches READY.`}
+            </div>
+          ) : isPreviewLoading ? (
+            <TableSkeleton rows={5} />
+          ) : isPreviewError ? (
+            <div className="p-6 text-center border border-dashed border-rose-500/40 rounded-lg font-mono text-xs text-rose-500">
+              Failed to load data preview: {previewError instanceof Error ? previewError.message : 'Unexpected API error'}
+            </div>
+          ) : preview && preview.columns.length > 0 && preview.rows.length > 0 ? (
+            <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-800">
+              <table className="w-full text-left text-xs font-mono">
+                <thead className="bg-slate-50 dark:bg-slate-900 text-slate-500 uppercase border-b border-slate-200 dark:border-slate-800">
                   <tr>
-                    <th className="p-2 border">#</th>
-                    {schema.columns.slice(0, 8).map((col) => (
-                      <th key={col.name} className="p-2 border">
-                        {col.name}
-                        <span className="block text-[9px] text-slate-400 font-normal">
-                          {col.dataType}
-                        </span>
-                      </th>
-                    ))}
+                    <th className="p-2.5 border-r border-slate-200 dark:border-slate-800 w-10">#</th>
+                    {preview.columns.map((colName) => {
+                      const colMeta = schema?.columns?.find((c) => c.name === colName);
+                      return (
+                        <th key={colName} className="p-2.5 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">
+                          {colName}
+                          {colMeta?.dataType && (
+                            <span className="block text-[9px] text-slate-400 font-normal">
+                              {colMeta.dataType}
+                            </span>
+                          )}
+                        </th>
+                      );
+                    })}
                   </tr>
                 </thead>
-                <tbody className="divide-y">
-                  <tr className="hover:bg-slate-50 dark:hover:bg-slate-900">
-                    <td colSpan={schema.columns.slice(0, 8).length + 1} className="p-4 text-center text-slate-500 font-sans text-xs">
-                      Schema validated with {schema.columns.length} columns. Raw row preview stream ready upon Spark cluster execution.
-                    </td>
-                  </tr>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {preview.rows.map((row, rowIdx) => (
+                    <tr key={rowIdx} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
+                      <td className="p-2.5 border-r border-slate-200 dark:border-slate-800 text-slate-400">
+                        {rowIdx + 1}
+                      </td>
+                      {preview.columns.map((colName) => {
+                        const rawVal = row[colName];
+                        const isNullish = rawVal === null || rawVal === undefined;
+                        const displayVal = isNullish
+                          ? 'null'
+                          : typeof rawVal === 'object'
+                            ? JSON.stringify(rawVal)
+                            : String(rawVal);
+                        return (
+                          <td
+                            key={colName}
+                            title={displayVal}
+                            className={`p-2.5 border-r border-slate-200 dark:border-slate-800 max-w-xs truncate whitespace-nowrap ${
+                              isNullish
+                                ? 'text-slate-400 italic'
+                                : 'text-slate-700 dark:text-slate-200'
+                            }`}
+                          >
+                            {displayVal}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
           ) : (
             <div className="p-8 text-center border border-dashed rounded-lg font-mono text-xs text-slate-400">
-              No schema or preview data available yet for this dataset version.
+              No preview rows available for this dataset version.
             </div>
           )}
         </div>

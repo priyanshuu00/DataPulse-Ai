@@ -46,6 +46,7 @@ public class PostgresDatasetSchemaRepository implements DatasetSchemaRepositoryP
     }
 
     @Override
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public Optional<DatasetSchema> findByVersionId(UUID versionId) {
         return springDataRepository.findByVersionId(versionId).map(this::mapToDomain);
     }

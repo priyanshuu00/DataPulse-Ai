@@ -23,4 +23,16 @@ public interface DatasetRepository {
 
     List<Dataset> findAll();
     void deleteById(UUID id);
+
+    default boolean updateVersionStatusConditionally(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus) {
+        return false;
+    }
+
+    default boolean completeVersionProcessing(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus, UUID schemaId, Long rowCount) {
+        return false;
+    }
+
+    default java.util.List<DatasetVersion> findStaleVersions(java.util.List<VersionStatus> statuses, java.time.Instant threshold) {
+        return java.util.Collections.emptyList();
+    }
 }

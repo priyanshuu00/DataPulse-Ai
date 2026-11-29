@@ -37,9 +37,9 @@ public class GeminiAiAdapter implements AiServicePort {
         this.promptFactory = promptFactory;
         this.objectMapper = objectMapper;
         this.apiKey = apiKey;
-        this.httpClient = HttpClient.newBuilder()
-                .connectTimeout(Duration.ofSeconds(10))
-                .build();
+        this.httpClient = (apiKey != null && !apiKey.isBlank())
+                ? HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()
+                : null;
         this.fallbackAdapter = new MockAiAdapter(promptFactory, objectMapper);
     }
 

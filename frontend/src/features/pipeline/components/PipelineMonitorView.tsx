@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Cpu, Layers, Server, RefreshCw } from 'lucide-react';
 import { StatusBadge } from '../../../components/common/StatusBadge';
+import { VersionStatus } from '../../../types/dataset';
 import { pipelineService } from '../../../services/pipeline.service';
 import { TableSkeleton } from '../../../components/ui/Skeletons';
 
@@ -127,7 +128,7 @@ export function PipelineMonitorView() {
                     <td className="p-3 font-semibold text-slate-900 dark:text-slate-100">{job.datasetName}</td>
                     <td className="p-3 text-slate-500">{job.version}</td>
                     <td className="p-3">
-                      <StatusBadge status={job.stage as any} />
+                      <StatusBadge status={job.stage as VersionStatus} />
                     </td>
                     <td className={`p-3 font-bold ${job.kafkaStatus === 'ERROR' ? 'text-rose-600' : 'text-emerald-600'}`}>
                       {job.kafkaStatus}

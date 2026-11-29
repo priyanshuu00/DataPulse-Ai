@@ -3,14 +3,19 @@ package com.datapulse.ai.api.controller;
 import com.datapulse.ai.core.domain.VersionStatus;
 import com.datapulse.ai.core.domain.Dataset;
 import com.datapulse.ai.core.ports.DatasetRepository;
+import com.datapulse.ai.core.ports.ObjectStoragePort;
 import com.datapulse.ai.shared.dto.DatasetCreateRequest;
 import com.datapulse.ai.shared.dto.DatasetResponse;
 import com.datapulse.ai.shared.dto.DatasetUpdateRequest;
+import com.datapulse.ai.shared.exception.ResourceNotFoundException;
+import com.datapulse.ai.shared.util.HeaderValidationUtils;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
+import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -24,15 +29,33 @@ public class DatasetController {
     private final com.datapulse.ai.core.services.DatasetIngestionService ingestionService;
     private final com.datapulse.ai.core.services.DataQualityRecommendationService recommendationService;
     private final com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort;
+    private final ObjectStoragePort storagePort;
+    private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+
+    @org.springframework.beans.factory.annotation.Value("${datapulse.processing.mode:sync}")
+    private String defaultProcessingMode;
 
     public DatasetController(DatasetRepository datasetRepository,
                              com.datapulse.ai.core.services.DatasetIngestionService ingestionService,
                              com.datapulse.ai.core.services.DataQualityRecommendationService recommendationService,
-                             com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort) {
+                             com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort,
+                             ObjectStoragePort storagePort) {
+        this(datasetRepository, ingestionService, recommendationService, schemaRepositoryPort, storagePort, new com.fasterxml.jackson.databind.ObjectMapper());
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DatasetController(DatasetRepository datasetRepository,
+                             com.datapulse.ai.core.services.DatasetIngestionService ingestionService,
+                             com.datapulse.ai.core.services.DataQualityRecommendationService recommendationService,
+                             com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort,
+                             ObjectStoragePort storagePort,
+                             com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
         this.datasetRepository = datasetRepository;
         this.ingestionService = ingestionService;
         this.recommendationService = recommendationService;
         this.schemaRepositoryPort = schemaRepositoryPort;
+        this.storagePort = storagePort;
+        this.objectMapper = objectMapper != null ? objectMapper : new com.fasterxml.jackson.databind.ObjectMapper();
     }
 
     @PostMapping
@@ -74,7 +97,7 @@ public class DatasetController {
     @GetMapping("/{id}")
     public ResponseEntity<DatasetResponse> getDataset(@PathVariable("id") UUID id) {
         Dataset dataset = datasetRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Dataset not found: " + id));
+            .orElseThrow(() -> new ResourceNotFoundException("Dataset not found: " + id));
         List<com.datapulse.ai.core.domain.DatasetVersion> versions = datasetRepository.findVersionsByDatasetId(id);
         String status = (!versions.isEmpty() && versions.get(versions.size() - 1).status() != null)
                 ? versions.get(versions.size() - 1).status().name()
@@ -85,7 +108,7 @@ public class DatasetController {
     @PatchMapping("/{id}")
     public ResponseEntity<DatasetResponse> updateDataset(@PathVariable("id") UUID id, @RequestBody DatasetUpdateRequest request) {
         Dataset existing = datasetRepository.findById(id)
-            .orElseThrow(() -> new RuntimeException("Dataset not found: " + id));
+            .orElseThrow(() -> new ResourceNotFoundException("Dataset not found: " + id));
             
         Dataset updated = new Dataset(
             existing.id(),
@@ -104,23 +127,30 @@ public class DatasetController {
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteDataset(@PathVariable("id") UUID id) {
         if (datasetRepository.findById(id).isEmpty()) {
-            throw new RuntimeException("Dataset not found: " + id);
+            throw new ResourceNotFoundException("Dataset not found: " + id);
         }
         datasetRepository.deleteById(id);
         return ResponseEntity.noContent().build();
     }
     
     @PostMapping("/{id}/versions")
+    @Transactional
     public ResponseEntity<com.datapulse.ai.shared.dto.DatasetVersionResponse> uploadDataset(
             @PathVariable("id") UUID id,
             @RequestParam("file") org.springframework.web.multipart.MultipartFile file,
+            @RequestHeader(value = "X-Processing-Mode", required = false) String processingModeHeader,
             @RequestHeader(value = "X-Correlation-ID", required = false) String headerCorrelationId,
             @RequestHeader(value = "X-Trace-ID", required = false) String headerTraceId) {
         
-        String correlationId = (headerCorrelationId != null && !headerCorrelationId.isBlank()) 
-                ? headerCorrelationId : UUID.randomUUID().toString();
-        String traceId = (headerTraceId != null && !headerTraceId.isBlank()) 
-                ? headerTraceId : UUID.randomUUID().toString();
+        String correlationId = HeaderValidationUtils.validateOrGenerateId(headerCorrelationId);
+        String traceId = HeaderValidationUtils.validateOrGenerateId(headerTraceId);
+
+        boolean asyncMode = "async".equalsIgnoreCase(processingModeHeader)
+                || "async".equalsIgnoreCase(defaultProcessingMode);
+
+        if (file == null || file.isEmpty()) {
+            throw new IllegalArgumentException("Uploaded file cannot be empty");
+        }
 
         try {
             com.datapulse.ai.core.domain.DatasetVersion version = ingestionService.ingestFile(
@@ -130,7 +160,8 @@ public class DatasetController {
                     file.getContentType(),
                     file.getSize(),
                     correlationId,
-                    traceId
+                    traceId,
+                    asyncMode
             );
 
             com.datapulse.ai.shared.dto.DatasetVersionResponse response = mapToVersionResponse(version);
@@ -146,6 +177,7 @@ public class DatasetController {
     
     @GetMapping("/{id}/versions")
     public ResponseEntity<List<com.datapulse.ai.shared.dto.DatasetVersionResponse>> getDatasetVersions(@PathVariable("id") UUID id) {
+        requireDataset(id);
         List<com.datapulse.ai.shared.dto.DatasetVersionResponse> versions = datasetRepository.findVersionsByDatasetId(id).stream()
                 .map(this::mapToVersionResponse)
                 .collect(Collectors.toList());
@@ -156,8 +188,7 @@ public class DatasetController {
     public ResponseEntity<com.datapulse.ai.shared.dto.DatasetVersionResponse> getDatasetVersion(
             @PathVariable("id") UUID id,
             @PathVariable("versionId") UUID versionId) {
-        com.datapulse.ai.core.domain.DatasetVersion version = datasetRepository.findVersionById(versionId)
-                .orElseThrow(() -> new RuntimeException("Dataset version not found: " + versionId));
+        com.datapulse.ai.core.domain.DatasetVersion version = requireVersionOwnership(id, versionId);
         return ResponseEntity.ok(mapToVersionResponse(version));
     }
 
@@ -165,7 +196,9 @@ public class DatasetController {
     public ResponseEntity<Object> getDatasetSchema(
             @PathVariable("id") UUID id,
             @PathVariable(value = "versionId", required = false) UUID versionId) {
+        requireDataset(id);
         if (versionId != null) {
+            requireVersionOwnership(id, versionId);
             return schemaRepositoryPort.findByVersionId(versionId)
                     .<ResponseEntity<Object>>map(ResponseEntity::ok)
                     .orElseGet(() -> ResponseEntity.notFound().build());
@@ -184,8 +217,11 @@ public class DatasetController {
     public ResponseEntity<java.util.Map<String, Object>> getDatasetPreview(
             @PathVariable("id") UUID id,
             @PathVariable(value = "versionId", required = false) UUID versionId) {
+        requireDataset(id);
         UUID targetVersionId = versionId;
-        if (targetVersionId == null) {
+        if (targetVersionId != null) {
+            requireVersionOwnership(id, targetVersionId);
+        } else {
             List<com.datapulse.ai.core.domain.DatasetVersion> versions = datasetRepository.findVersionsByDatasetId(id);
             if (!versions.isEmpty()) {
                 targetVersionId = versions.get(versions.size() - 1).id();
@@ -205,30 +241,127 @@ public class DatasetController {
                 .map(com.datapulse.ai.core.domain.ColumnMetadata::name)
                 .toList();
 
+        List<java.util.Map<String, Object>> rows = new java.util.ArrayList<>();
+        try {
+            java.util.Optional<com.datapulse.ai.core.domain.DatasetVersion> verOpt = datasetRepository.findVersionById(targetVersionId);
+            if (verOpt.isPresent() && verOpt.get().storageObject() != null) {
+                com.datapulse.ai.core.domain.DatasetVersion ver = verOpt.get();
+                String filename = ver.originalFilename() != null ? ver.originalFilename().toLowerCase() : "";
+                try (InputStream is = storagePort.openStream(ver.storageObject())) {
+                    if (filename.endsWith(".json")) {
+                        try (com.fasterxml.jackson.core.JsonParser parser = objectMapper.getFactory().createParser(is)) {
+                            com.fasterxml.jackson.core.JsonToken token = parser.nextToken();
+                            if (token == com.fasterxml.jackson.core.JsonToken.START_ARRAY) {
+                                while (parser.nextToken() == com.fasterxml.jackson.core.JsonToken.START_OBJECT && rows.size() < 10) {
+                                    com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(parser);
+                                    java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                                    for (String col : columnNames) {
+                                        com.fasterxml.jackson.databind.JsonNode val = node.get(col);
+                                        if (val == null || val.isNull()) {
+                                            row.put(col, null);
+                                        } else if (val.isTextual()) {
+                                            row.put(col, val.asText());
+                                        } else if (val.isNumber()) {
+                                            row.put(col, val.numberValue());
+                                        } else if (val.isBoolean()) {
+                                            row.put(col, val.asBoolean());
+                                        } else {
+                                            row.put(col, val.toString());
+                                        }
+                                    }
+                                    rows.add(row);
+                                }
+                            } else if (token == com.fasterxml.jackson.core.JsonToken.START_OBJECT) {
+                                com.fasterxml.jackson.databind.JsonNode node = objectMapper.readTree(parser);
+                                java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                                for (String col : columnNames) {
+                                    com.fasterxml.jackson.databind.JsonNode val = node.get(col);
+                                    if (val == null || val.isNull()) {
+                                        row.put(col, null);
+                                    } else if (val.isTextual()) {
+                                        row.put(col, val.asText());
+                                    } else if (val.isNumber()) {
+                                        row.put(col, val.numberValue());
+                                    } else if (val.isBoolean()) {
+                                        row.put(col, val.asBoolean());
+                                    } else {
+                                        row.put(col, val.toString());
+                                    }
+                                }
+                                rows.add(row);
+                            }
+                        }
+                    } else {
+                        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(is, java.nio.charset.StandardCharsets.UTF_8))) {
+                            String header = reader.readLine(); // skip header
+                            if (header != null) {
+                                String line;
+                                int count = 0;
+                                while ((line = reader.readLine()) != null && count < 10) {
+                                    java.util.List<String> parts = com.datapulse.ai.core.services.DynamicSchemaInferenceService.parseCsvLine(line);
+                                    java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+                                    for (int c = 0; c < columnNames.size(); c++) {
+                                        String val = c < parts.size() ? parts.get(c) : "";
+                                        row.put(columnNames.get(c), val);
+                                    }
+                                    rows.add(row);
+                                    count++;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
         return ResponseEntity.ok(java.util.Map.of(
                 "columns", columnNames,
-                "rows", List.of()
+                "rows", rows
         ));
     }
 
     @GetMapping("/{id}/quality")
     public ResponseEntity<Object> getDatasetQuality(@PathVariable("id") UUID id) {
+        requireDataset(id);
         List<com.datapulse.ai.core.domain.DatasetVersion> versions = datasetRepository.findVersionsByDatasetId(id);
         if (versions.isEmpty()) {
             return ResponseEntity.ok(java.util.Map.of("compliance", 100.0, "totalRules", 0, "violations", 0));
         }
         UUID latestVerId = versions.get(versions.size() - 1).id();
-        try {
-            List<com.datapulse.ai.core.domain.RuleRecommendation> recs = recommendationService.generateRecommendations(latestVerId);
-            return ResponseEntity.ok(java.util.Map.of(
-                    "compliance", 100.0,
-                    "totalRules", recs.size(),
-                    "violations", 0,
-                    "rules", recs
-            ));
-        } catch (Exception e) {
-            return ResponseEntity.ok(java.util.Map.of("compliance", 100.0, "totalRules", 0, "violations", 0));
+        List<com.datapulse.ai.core.domain.RuleRecommendation> recs = recommendationService.generateRecommendations(latestVerId);
+        return ResponseEntity.ok(java.util.Map.of(
+                "compliance", 100.0,
+                "totalRules", recs.size(),
+                "violations", 0,
+                "rules", recs
+        ));
+    }
+
+    // --- Ownership & existence validation helpers (Task 2.2) ---
+
+    /**
+     * Verifies that the dataset exists and is not soft-deleted.
+     * @throws ResourceNotFoundException if the dataset does not exist
+     */
+    private Dataset requireDataset(UUID id) {
+        return datasetRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Dataset not found: " + id));
+    }
+
+    /**
+     * Verifies that the dataset exists, the version exists, and the version
+     * belongs to the specified dataset.
+     * @throws ResourceNotFoundException if dataset, version, or ownership fails
+     */
+    private com.datapulse.ai.core.domain.DatasetVersion requireVersionOwnership(UUID datasetId, UUID versionId) {
+        requireDataset(datasetId);
+        com.datapulse.ai.core.domain.DatasetVersion version = datasetRepository.findVersionById(versionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Dataset version not found: " + versionId));
+        if (!version.datasetId().equals(datasetId)) {
+            throw new ResourceNotFoundException(
+                    "Dataset version " + versionId + " does not belong to dataset " + datasetId);
         }
+        return version;
     }
 
     private DatasetResponse mapToResponse(Dataset dataset) {
@@ -259,6 +392,8 @@ public class DatasetController {
             version.storageObject() != null ? version.storageObject().size() : null,
             version.storageObject() != null ? version.storageObject().checksum() : null,
             version.status() != null ? version.status().name() : "UPLOADED",
+            version.rowCount(),
+            version.schemaId(),
             version.createdAt()
         );
     }
@@ -267,6 +402,8 @@ public class DatasetController {
     public ResponseEntity<java.util.List<com.datapulse.ai.shared.dto.RuleRecommendationResponse>> getRecommendations(
             @PathVariable("id") UUID id,
             @PathVariable("versionId") UUID versionId) {
+
+        requireVersionOwnership(id, versionId);
 
         java.util.List<com.datapulse.ai.core.domain.RuleRecommendation> rules = recommendationService.generateRecommendations(versionId);
 

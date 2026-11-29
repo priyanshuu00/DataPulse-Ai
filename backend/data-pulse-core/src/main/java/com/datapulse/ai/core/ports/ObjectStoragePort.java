@@ -5,4 +5,8 @@ import java.io.InputStream;
 
 public interface ObjectStoragePort {
     StorageObject uploadFile(String bucket, String objectKey, InputStream stream, String contentType, long size);
+
+    InputStream openStream(StorageObject storageObject);
+
+    InputStream openStream(String bucket, String objectKey);
 }

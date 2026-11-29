@@ -35,11 +35,18 @@ public class AppConfig {
     }
 
     @Bean
+    public com.datapulse.ai.core.services.DynamicSchemaInferenceService dynamicSchemaInferenceService(com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+        return new com.datapulse.ai.core.services.DynamicSchemaInferenceService(objectMapper);
+    }
+
+    @Bean
     public DatasetIngestionService datasetIngestionService(ObjectStoragePort storagePort, 
                                                            DatasetRepository datasetRepository,
                                                            VersionManagementService versionManagementService,
-                                                           com.datapulse.ai.core.ports.DatasetEventPublisher eventPublisher) {
-        return new DatasetIngestionService(storagePort, datasetRepository, versionManagementService, eventPublisher);
+                                                           com.datapulse.ai.core.ports.DatasetEventPublisher eventPublisher,
+                                                           com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort,
+                                                           com.datapulse.ai.core.services.DynamicSchemaInferenceService schemaInferenceService) {
+        return new DatasetIngestionService(storagePort, datasetRepository, versionManagementService, eventPublisher, schemaRepositoryPort, schemaInferenceService);
     }
 
     @Bean

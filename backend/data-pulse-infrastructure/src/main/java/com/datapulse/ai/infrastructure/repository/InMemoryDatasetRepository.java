@@ -88,6 +88,7 @@ public class InMemoryDatasetRepository implements DatasetRepository {
     @Override
     public void deleteById(UUID id) {
         datasets.remove(id);
+        versions.values().removeIf(v -> id.equals(v.datasetId()));
     }
     
     @Override
@@ -106,5 +107,59 @@ public class InMemoryDatasetRepository implements DatasetRepository {
                 .filter(v -> v.storageObject() != null)
                 .mapToLong(v -> v.storageObject().size())
                 .sum();
+    }
+
+    @Override
+    public synchronized boolean updateVersionStatusConditionally(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus) {
+        DatasetVersion current = versions.get(versionId);
+        if (current != null && current.status() == expectedStatus) {
+            DatasetVersion updated = new DatasetVersion(
+                    current.id(),
+                    current.datasetId(),
+                    current.semanticVersion(),
+                    current.schemaId(),
+                    current.originalFilename(),
+                    current.storageObject(),
+                    current.rowCount(),
+                    newStatus,
+                    current.createdBy(),
+                    current.createdAt(),
+                    java.time.Instant.now()
+            );
+            versions.put(versionId, updated);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public synchronized boolean completeVersionProcessing(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus, UUID schemaId, Long rowCount) {
+        DatasetVersion current = versions.get(versionId);
+        if (current != null && current.status() == expectedStatus) {
+            DatasetVersion updated = new DatasetVersion(
+                    current.id(),
+                    current.datasetId(),
+                    current.semanticVersion(),
+                    schemaId,
+                    current.originalFilename(),
+                    current.storageObject(),
+                    rowCount,
+                    newStatus,
+                    current.createdBy(),
+                    current.createdAt(),
+                    java.time.Instant.now()
+            );
+            versions.put(versionId, updated);
+            return true;
+        }
+        return false;
+    }
+
+    @Override
+    public synchronized List<DatasetVersion> findStaleVersions(List<VersionStatus> statuses, java.time.Instant threshold) {
+        return versions.values().stream()
+                .filter(v -> statuses.contains(v.status()))
+                .filter(v -> v.updatedAt() != null && v.updatedAt().isBefore(threshold))
+                .collect(Collectors.toList());
     }
 }

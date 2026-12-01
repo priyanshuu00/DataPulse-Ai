@@ -204,6 +204,13 @@ class AuthServiceTest {
             return users.values().stream().filter(u -> Objects.equals(u.phone(), phone)).findFirst();
         }
 
+        @Override
+        public List<UserAccount> findByOrganizationId(UUID organizationId) {
+            return users.values().stream()
+                    .filter(u -> Objects.equals(u.organizationId(), organizationId))
+                    .toList();
+        }
+
         void suspend(String email) {
             findByEmail(email).ifPresent(user -> users.put(user.id(), new UserAccount(
                     user.id(), user.name(), user.email(), user.phone(), user.passwordHash(),

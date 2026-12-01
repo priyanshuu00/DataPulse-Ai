@@ -5,6 +5,7 @@ import com.datapulse.ai.core.ports.UserRepositoryPort;
 import com.datapulse.ai.infrastructure.entity.UserEntity;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -35,6 +36,13 @@ public class PostgresUserRepository implements UserRepositoryPort {
     @Override
     public Optional<UserAccount> findByPhone(String phone) {
         return repository.findByPhone(phone).map(PostgresUserRepository::toDomain);
+    }
+
+    @Override
+    public List<UserAccount> findByOrganizationId(UUID organizationId) {
+        return repository.findByOrganizationId(organizationId).stream()
+                .map(PostgresUserRepository::toDomain)
+                .toList();
     }
 
     private static UserEntity toEntity(UserAccount user) {

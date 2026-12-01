@@ -54,6 +54,15 @@ export function Navbar() {
       </div>
 
       <div className="flex items-center gap-3">
+        {user?.role === 'COMPANY_ADMIN' && (
+          <Link
+            href="/admin"
+            className="flex items-center gap-1.5 h-8 px-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/20"
+          >
+            <ShieldCheck className="h-3.5 w-3.5" /> Admin
+          </Link>
+        )}
+
         {/* Global Search Bar */}
         <div className="relative hidden sm:block w-64">
           <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-400" />

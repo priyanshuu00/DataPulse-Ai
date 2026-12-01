@@ -2,11 +2,17 @@ package com.datapulse.ai.api.controller;
 
 import com.datapulse.ai.core.domain.VersionStatus;
 import com.datapulse.ai.core.domain.Dataset;
+import com.datapulse.ai.core.domain.UserRole;
 import com.datapulse.ai.core.ports.DatasetRepository;
 import com.datapulse.ai.core.ports.ObjectStoragePort;
+import com.datapulse.ai.security.AuthPrincipal;
+import com.datapulse.ai.security.DatasetAccessPolicy;
+import com.datapulse.ai.security.DatasetScope;
+import com.datapulse.ai.security.SecurityUtils;
 import com.datapulse.ai.shared.dto.DatasetCreateRequest;
 import com.datapulse.ai.shared.dto.DatasetResponse;
 import com.datapulse.ai.shared.dto.DatasetUpdateRequest;
+import com.datapulse.ai.shared.exception.ForbiddenException;
 import com.datapulse.ai.shared.exception.ResourceNotFoundException;
 import com.datapulse.ai.shared.util.HeaderValidationUtils;
 import jakarta.validation.Valid;
@@ -31,6 +37,7 @@ public class DatasetController {
     private final com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort;
     private final ObjectStoragePort storagePort;
     private final com.fasterxml.jackson.databind.ObjectMapper objectMapper;
+    private final com.datapulse.ai.core.services.DatasetDeletionService deletionService;
 
     @org.springframework.beans.factory.annotation.Value("${datapulse.processing.mode:sync}")
     private String defaultProcessingMode;
@@ -39,8 +46,9 @@ public class DatasetController {
                              com.datapulse.ai.core.services.DatasetIngestionService ingestionService,
                              com.datapulse.ai.core.services.DataQualityRecommendationService recommendationService,
                              com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort,
-                             ObjectStoragePort storagePort) {
-        this(datasetRepository, ingestionService, recommendationService, schemaRepositoryPort, storagePort, new com.fasterxml.jackson.databind.ObjectMapper());
+                             ObjectStoragePort storagePort,
+                             com.datapulse.ai.core.services.DatasetDeletionService deletionService) {
+        this(datasetRepository, ingestionService, recommendationService, schemaRepositoryPort, storagePort, new com.fasterxml.jackson.databind.ObjectMapper(), deletionService);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -49,17 +57,20 @@ public class DatasetController {
                              com.datapulse.ai.core.services.DataQualityRecommendationService recommendationService,
                              com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort schemaRepositoryPort,
                              ObjectStoragePort storagePort,
-                             com.fasterxml.jackson.databind.ObjectMapper objectMapper) {
+                             com.fasterxml.jackson.databind.ObjectMapper objectMapper,
+                             com.datapulse.ai.core.services.DatasetDeletionService deletionService) {
         this.datasetRepository = datasetRepository;
         this.ingestionService = ingestionService;
         this.recommendationService = recommendationService;
         this.schemaRepositoryPort = schemaRepositoryPort;
         this.storagePort = storagePort;
         this.objectMapper = objectMapper != null ? objectMapper : new com.fasterxml.jackson.databind.ObjectMapper();
+        this.deletionService = deletionService;
     }
 
     @PostMapping
     public ResponseEntity<DatasetResponse> createDataset(@Valid @RequestBody DatasetCreateRequest request) {
+        AuthPrincipal user = SecurityUtils.currentUser();
         Dataset dataset = new Dataset(
             UUID.randomUUID(),
             request.workspaceId(),
@@ -67,7 +78,9 @@ public class DatasetController {
             request.name(),
             request.description(),
             Instant.now(),
-            Instant.now()
+            Instant.now(),
+            user.id(),
+            user.organizationId()
         );
         
         Dataset saved = datasetRepository.save(dataset);
@@ -76,14 +89,18 @@ public class DatasetController {
 
     @GetMapping
     public ResponseEntity<List<DatasetResponse>> listDatasets() {
-        java.util.Map<UUID, com.datapulse.ai.core.domain.DatasetVersion> latestVersions = datasetRepository.findAllVersions().stream()
+        AuthPrincipal user = SecurityUtils.currentUser();
+        List<Dataset> visibleDatasets = DatasetScope.visibleDatasets(datasetRepository, user);
+
+        java.util.Map<UUID, com.datapulse.ai.core.domain.DatasetVersion> latestVersions =
+                DatasetScope.visibleVersions(datasetRepository, user).stream()
                 .collect(Collectors.toMap(
                         com.datapulse.ai.core.domain.DatasetVersion::datasetId,
                         v -> v,
                         (v1, v2) -> (v1.createdAt() != null && v2.createdAt() != null && v1.createdAt().isAfter(v2.createdAt())) ? v1 : v2
                 ));
 
-        List<DatasetResponse> responses = datasetRepository.findAll().stream()
+        List<DatasetResponse> responses = visibleDatasets.stream()
                 .map(ds -> {
                     String status = latestVersions.containsKey(ds.id()) && latestVersions.get(ds.id()).status() != null
                             ? latestVersions.get(ds.id()).status().name()
@@ -96,8 +113,7 @@ public class DatasetController {
 
     @GetMapping("/{id}")
     public ResponseEntity<DatasetResponse> getDataset(@PathVariable("id") UUID id) {
-        Dataset dataset = datasetRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Dataset not found: " + id));
+        Dataset dataset = requireReadableDataset(id);
         List<com.datapulse.ai.core.domain.DatasetVersion> versions = datasetRepository.findVersionsByDatasetId(id);
         String status = (!versions.isEmpty() && versions.get(versions.size() - 1).status() != null)
                 ? versions.get(versions.size() - 1).status().name()
@@ -107,8 +123,7 @@ public class DatasetController {
 
     @PatchMapping("/{id}")
     public ResponseEntity<DatasetResponse> updateDataset(@PathVariable("id") UUID id, @RequestBody DatasetUpdateRequest request) {
-        Dataset existing = datasetRepository.findById(id)
-            .orElseThrow(() -> new ResourceNotFoundException("Dataset not found: " + id));
+        Dataset existing = requireOwnedDataset(id);
             
         Dataset updated = new Dataset(
             existing.id(),
@@ -117,7 +132,9 @@ public class DatasetController {
             request.name() != null ? request.name() : existing.name(),
             request.description() != null ? request.description() : existing.description(),
             existing.createdAt(),
-            Instant.now()
+            Instant.now(),
+            existing.ownerId(),
+            existing.organizationId()
         );
         
         Dataset saved = datasetRepository.save(updated);
@@ -126,10 +143,8 @@ public class DatasetController {
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteDataset(@PathVariable("id") UUID id) {
-        if (datasetRepository.findById(id).isEmpty()) {
-            throw new ResourceNotFoundException("Dataset not found: " + id);
-        }
-        datasetRepository.deleteById(id);
+        requireOwnedDataset(id);
+        deletionService.deleteDataset(id);
         return ResponseEntity.noContent().build();
     }
     
@@ -142,6 +157,8 @@ public class DatasetController {
             @RequestHeader(value = "X-Correlation-ID", required = false) String headerCorrelationId,
             @RequestHeader(value = "X-Trace-ID", required = false) String headerTraceId) {
         
+        requireOwnedDataset(id);
+
         String correlationId = HeaderValidationUtils.validateOrGenerateId(headerCorrelationId);
         String traceId = HeaderValidationUtils.validateOrGenerateId(headerTraceId);
 
@@ -177,7 +194,7 @@ public class DatasetController {
     
     @GetMapping("/{id}/versions")
     public ResponseEntity<List<com.datapulse.ai.shared.dto.DatasetVersionResponse>> getDatasetVersions(@PathVariable("id") UUID id) {
-        requireDataset(id);
+        requireReadableDataset(id);
         List<com.datapulse.ai.shared.dto.DatasetVersionResponse> versions = datasetRepository.findVersionsByDatasetId(id).stream()
                 .map(this::mapToVersionResponse)
                 .collect(Collectors.toList());
@@ -196,7 +213,7 @@ public class DatasetController {
     public ResponseEntity<Object> getDatasetSchema(
             @PathVariable("id") UUID id,
             @PathVariable(value = "versionId", required = false) UUID versionId) {
-        requireDataset(id);
+        requireReadableDataset(id);
         if (versionId != null) {
             requireVersionOwnership(id, versionId);
             return schemaRepositoryPort.findByVersionId(versionId)
@@ -219,7 +236,7 @@ public class DatasetController {
             @PathVariable(value = "versionId", required = false) UUID versionId,
             @RequestParam(name = "limit", defaultValue = "10") int limit) {
         int safeLimit = Math.max(1, Math.min(limit, 1000));
-        requireDataset(id);
+        requireReadableDataset(id);
         UUID targetVersionId = versionId;
         if (targetVersionId != null) {
             requireVersionOwnership(id, targetVersionId);
@@ -324,7 +341,7 @@ public class DatasetController {
 
     @GetMapping("/{id}/quality")
     public ResponseEntity<Object> getDatasetQuality(@PathVariable("id") UUID id) {
-        requireDataset(id);
+        requireReadableDataset(id);
         List<com.datapulse.ai.core.domain.DatasetVersion> versions = datasetRepository.findVersionsByDatasetId(id);
         if (versions.isEmpty()) {
             return ResponseEntity.ok(java.util.Map.of("compliance", 100.0, "totalRules", 0, "violations", 0));
@@ -351,12 +368,34 @@ public class DatasetController {
     }
 
     /**
+     * A dataset is readable by its owner, or by a COMPANY_ADMIN of the owning organization.
+     */
+    private Dataset requireReadableDataset(UUID id) {
+        Dataset dataset = requireDataset(id);
+        if (!DatasetAccessPolicy.canRead(SecurityUtils.currentUser(), dataset.ownerId(), dataset.organizationId())) {
+            throw new ForbiddenException("You do not have access to this dataset");
+        }
+        return dataset;
+    }
+
+    /**
+     * Mutations (upload, update, delete) are restricted to the dataset owner.
+     */
+    private Dataset requireOwnedDataset(UUID id) {
+        Dataset dataset = requireDataset(id);
+        if (!DatasetAccessPolicy.canDelete(SecurityUtils.currentUser(), dataset.ownerId())) {
+            throw new ForbiddenException("Only the dataset owner can perform this action");
+        }
+        return dataset;
+    }
+
+    /**
      * Verifies that the dataset exists, the version exists, and the version
      * belongs to the specified dataset.
      * @throws ResourceNotFoundException if dataset, version, or ownership fails
      */
     private com.datapulse.ai.core.domain.DatasetVersion requireVersionOwnership(UUID datasetId, UUID versionId) {
-        requireDataset(datasetId);
+        requireReadableDataset(datasetId);
         com.datapulse.ai.core.domain.DatasetVersion version = datasetRepository.findVersionById(versionId)
                 .orElseThrow(() -> new ResourceNotFoundException("Dataset version not found: " + versionId));
         if (!version.datasetId().equals(datasetId)) {
@@ -425,16 +464,11 @@ public class DatasetController {
     }
     @GetMapping("/active-jobs")
     public ResponseEntity<java.util.Map<String, Long>> getActiveJobs() {
-        long uploading =
-            datasetRepository.countVersionsByStatus(VersionStatus.UPLOADING);
-
-        long validating =
-            datasetRepository.countVersionsByStatus(VersionStatus.VALIDATING);
-
-        long processing =
-            datasetRepository.countVersionsByStatus(VersionStatus.PROCESSING);
-
-        long activeJobs = uploading + validating + processing;
+        long activeJobs = DatasetScope.visibleVersions(datasetRepository, SecurityUtils.currentUser()).stream()
+                .filter(v -> v.status() == VersionStatus.UPLOADING
+                        || v.status() == VersionStatus.VALIDATING
+                        || v.status() == VersionStatus.PROCESSING)
+                .count();
 
     return ResponseEntity.ok(
             java.util.Map.of("activeJobs", activeJobs)

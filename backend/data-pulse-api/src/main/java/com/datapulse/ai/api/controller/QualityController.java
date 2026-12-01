@@ -5,6 +5,8 @@ import com.datapulse.ai.core.domain.RuleRecommendation;
 import com.datapulse.ai.core.ports.DatasetRepository;
 import com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort;
 import com.datapulse.ai.core.services.DataQualityRecommendationService;
+import com.datapulse.ai.security.DatasetScope;
+import com.datapulse.ai.security.SecurityUtils;
 import com.datapulse.ai.shared.dto.QualitySummaryResponse;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,7 +34,7 @@ public class QualityController {
 
     @GetMapping("/summary")
     public ResponseEntity<QualitySummaryResponse> getQualitySummary() {
-        List<DatasetVersion> allVersions = datasetRepository.findAllVersions();
+        List<DatasetVersion> allVersions = DatasetScope.visibleVersions(datasetRepository, SecurityUtils.currentUser());
         long totalRules = 0;
         long totalViolations = 0;
         double totalConfidence = 0.0;

@@ -55,4 +55,10 @@ public interface SpringDataDatasetVersionRepository
     default List<DatasetVersionEntity> findStaleVersions(List<VersionStatus> statuses, Instant threshold) {
         return findByStatusInAndUpdatedAtBeforeAndDeletedAtIsNull(statuses, threshold);
     }
+
+    // Native: @SQLRestriction hides soft-deleted rows from JPQL, but dataset deletion must clear them too.
+    @Modifying
+    @Transactional
+    @Query(value = "DELETE FROM dataset_versions WHERE dataset_id = :datasetId", nativeQuery = true)
+    int hardDeleteByDatasetId(@Param("datasetId") UUID datasetId);
 }

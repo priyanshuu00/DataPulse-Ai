@@ -1,9 +1,31 @@
 'use client';
 
-import { Bell, Database, Search, ShieldCheck, User } from 'lucide-react';
+import { Bell, Database, LogOut, Search, ShieldCheck, User } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useAuth } from '../providers/AuthProvider';
+
+const ROLE_LABELS: Record<string, string> = {
+  INDIVIDUAL: 'PERSONAL',
+  COMPANY_EMPLOYEE: 'EMPLOYEE',
+  COMPANY_ADMIN: 'ADMIN',
+};
+
+const ROLE_STYLES: Record<string, string> = {
+  INDIVIDUAL: 'bg-slate-500/10 text-slate-600 dark:text-slate-300 border-slate-500/20',
+  COMPANY_EMPLOYEE: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20',
+  COMPANY_ADMIN: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
+};
 
 export function Navbar() {
+  const { user, signOut } = useAuth();
+  const router = useRouter();
+
+  const handleSignOut = () => {
+    signOut();
+    router.push('/login');
+  };
+
   return (
     <header className="sticky top-0 z-30 flex h-14 w-full items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-950/95 px-4 backdrop-blur">
       <div className="flex items-center gap-4">
@@ -47,14 +69,34 @@ export function Navbar() {
           <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-blue-600" />
         </button>
 
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
-          <div className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-xs font-semibold">
-            <User className="h-3.5 w-3.5" />
+        {user && (
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-200 dark:border-slate-800">
+            <div className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono text-xs font-semibold">
+              <User className="h-3.5 w-3.5" />
+            </div>
+            <div className="hidden lg:flex flex-col leading-tight">
+              <span className="text-xs font-medium text-slate-700 dark:text-slate-300">{user.name}</span>
+              <span className="text-[10px] font-mono text-slate-500">
+                {user.organizationName || 'Personal workspace'}
+              </span>
+            </div>
+            <span
+              className={`px-1.5 py-0.5 text-[9px] font-mono font-semibold border rounded ${
+                ROLE_STYLES[user.role] || ROLE_STYLES.INDIVIDUAL
+              }`}
+            >
+              {ROLE_LABELS[user.role] || user.role}
+            </span>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              title="Sign out"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-slate-500 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-900"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
           </div>
-          <span className="hidden lg:inline text-xs font-medium text-slate-700 dark:text-slate-300">
-            Data Architect
-          </span>
-        </div>
+        )}
       </div>
     </header>
   );

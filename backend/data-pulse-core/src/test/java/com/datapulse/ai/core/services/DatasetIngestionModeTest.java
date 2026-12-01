@@ -173,6 +173,11 @@ class DatasetIngestionModeTest {
             }
             return new ByteArrayInputStream(data);
         }
+
+        @Override
+        public void delete(StorageObject storageObject) {
+            storage.remove(storageObject.objectKey());
+        }
     }
 
     static class StubSchemaRepository implements DatasetSchemaRepositoryPort {

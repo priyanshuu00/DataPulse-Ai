@@ -8,4 +8,6 @@ import java.util.UUID;
 
 public interface SpringDataDatasetSchemaRepository extends JpaRepository<DatasetSchemaEntity, UUID> {
     Optional<DatasetSchemaEntity> findByVersionId(UUID versionId);
+
+    void deleteByDatasetId(UUID datasetId);
 }

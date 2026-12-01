@@ -8,6 +8,9 @@ import com.datapulse.ai.core.domain.VersionStatus;
 import com.datapulse.ai.core.ports.DatasetRepository;
 import com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort;
 import com.datapulse.ai.core.services.DataQualityRecommendationService;
+import com.datapulse.ai.security.AuthPrincipal;
+import com.datapulse.ai.security.DatasetScope;
+import com.datapulse.ai.security.SecurityUtils;
 import com.datapulse.ai.shared.dto.DashboardSummaryResponse;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -47,7 +50,9 @@ public class DashboardService {
     }
 
     public DashboardSummaryResponse getDashboardSummary() {
-        List<Dataset> allDatasets = datasetRepository.findAll();
+        AuthPrincipal user = SecurityUtils.currentUser();
+        List<Dataset> allDatasets = DatasetScope.visibleDatasets(datasetRepository, user);
+        List<DatasetVersion> allVersions = DatasetScope.visibleVersions(datasetRepository, user);
         long totalDatasets = allDatasets.size();
 
         // Weekly Growth Calculation
@@ -75,15 +80,15 @@ public class DashboardService {
             weeklyGrowthText = "No additions this week";
         }
 
-        // Job Status Calculations
-        long uploading = datasetRepository.countVersionsByStatus(VersionStatus.UPLOADING);
-        long uploaded = datasetRepository.countVersionsByStatus(VersionStatus.UPLOADED);
-        long validating = datasetRepository.countVersionsByStatus(VersionStatus.VALIDATING);
-        long processing = datasetRepository.countVersionsByStatus(VersionStatus.PROCESSING);
+        // Job Status Calculations (scoped to the caller's visible datasets)
+        long uploading = countByStatus(allVersions, VersionStatus.UPLOADING);
+        long uploaded = countByStatus(allVersions, VersionStatus.UPLOADED);
+        long validating = countByStatus(allVersions, VersionStatus.VALIDATING);
+        long processing = countByStatus(allVersions, VersionStatus.PROCESSING);
         long processingJobs = uploading + uploaded + validating + processing;
 
-        long failedJobs = datasetRepository.countVersionsByStatus(VersionStatus.FAILED);
-        long readyJobs = datasetRepository.countVersionsByStatus(VersionStatus.READY);
+        long failedJobs = countByStatus(allVersions, VersionStatus.FAILED);
+        long readyJobs = countByStatus(allVersions, VersionStatus.READY);
 
         long completedJobs = readyJobs + failedJobs;
         double pipelineReliability = completedJobs > 0 ? ((double) readyJobs / completedJobs) * 100.0 : 100.0;
@@ -91,12 +96,13 @@ public class DashboardService {
                 ? String.format("%.1f%% Pipeline Reliability", pipelineReliability) 
                 : "100% Reliability (0 failures recorded)";
 
-        // Storage Usage
-        long storageBytes = datasetRepository.getTotalStorageBytes();
+        // Storage Usage (sum over visible versions only)
+        long storageBytes = allVersions.stream()
+                .mapToLong(v -> v.storageObject() != null ? v.storageObject().size() : 0L)
+                .sum();
         String storageHuman = formatBytes(storageBytes);
 
         // Ingestion Traffic (Hourly buckets over last 24h)
-        List<DatasetVersion> allVersions = datasetRepository.findAllVersions();
         List<DashboardSummaryResponse.TrafficPointDto> traffic = computeTrafficPoints(allVersions);
 
         // AI Insights Digest (Aggregated from real recommendations across ingested versions)
@@ -183,6 +189,10 @@ public class DashboardService {
         }
 
         return insights;
+    }
+
+    private long countByStatus(List<DatasetVersion> versions, VersionStatus status) {
+        return versions.stream().filter(v -> v.status() == status).count();
     }
 
     private String formatBytes(long bytes) {

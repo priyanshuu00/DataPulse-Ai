@@ -45,6 +45,12 @@ public class DatasetEntity {
     @Column(name = "deleted_at")
     private Instant deletedAt;
 
+    @Column(name = "owner_id")
+    private UUID ownerId;
+
+    @Column(name = "organization_id")
+    private UUID organizationId;
+
     public DatasetEntity() {}
 
     public DatasetEntity(UUID id, UUID workspaceId, UUID dataSourceId, String name, String description, Instant createdAt, Instant updatedAt, String createdBy, String updatedBy, Instant deletedAt) {
@@ -80,4 +86,8 @@ public class DatasetEntity {
     public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
     public Instant getDeletedAt() { return deletedAt; }
     public void setDeletedAt(Instant deletedAt) { this.deletedAt = deletedAt; }
+    public UUID getOwnerId() { return ownerId; }
+    public void setOwnerId(UUID ownerId) { this.ownerId = ownerId; }
+    public UUID getOrganizationId() { return organizationId; }
+    public void setOrganizationId(UUID organizationId) { this.organizationId = organizationId; }
 }

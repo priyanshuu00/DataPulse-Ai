@@ -1,7 +1,11 @@
 package com.datapulse.ai.api.exception;
 
 import com.datapulse.ai.shared.dto.ApiErrorResponse;
+import com.datapulse.ai.shared.exception.ConflictException;
+import com.datapulse.ai.shared.exception.ForbiddenException;
 import com.datapulse.ai.shared.exception.ResourceNotFoundException;
+import com.datapulse.ai.shared.exception.ServiceUnavailableException;
+import com.datapulse.ai.shared.exception.UnauthorizedException;
 import com.datapulse.ai.shared.util.HeaderValidationUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -123,11 +127,39 @@ public class GlobalExceptionHandler {
         return buildError(HttpStatus.NOT_FOUND, "Not Found", ex.getMessage(), request);
     }
 
-    // 10. Business logic illegal arguments -> 400 Bad Request
+    // 10. Business rule conflict (e.g. delete while processing) -> 409 Conflict
+    @ExceptionHandler(ConflictException.class)
+    public ResponseEntity<ApiErrorResponse> handleConflict(ConflictException ex, WebRequest request) {
+        log.warn("Conflict: {}", ex.getMessage());
+        return buildError(HttpStatus.CONFLICT, "Conflict", ex.getMessage(), request);
+    }
+
+    // 10b. Business logic illegal arguments -> 400 Bad Request
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<ApiErrorResponse> handleIllegalArgument(IllegalArgumentException ex, WebRequest request) {
         String msg = ex.getMessage() != null ? ex.getMessage() : "Invalid argument";
         return buildError(HttpStatus.BAD_REQUEST, "Bad Request", msg, request);
+    }
+
+    // 10c. Authenticated but not allowed -> 403 Forbidden
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiErrorResponse> handleForbidden(ForbiddenException ex, WebRequest request) {
+        log.warn("Forbidden: {}", ex.getMessage());
+        return buildError(HttpStatus.FORBIDDEN, "Forbidden", ex.getMessage(), request);
+    }
+
+    // 10d. Missing/invalid credentials -> 401 Unauthorized
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiErrorResponse> handleUnauthorized(UnauthorizedException ex, WebRequest request) {
+        log.warn("Unauthorized: {}", ex.getMessage());
+        return buildError(HttpStatus.UNAUTHORIZED, "Unauthorized", ex.getMessage(), request);
+    }
+
+    // 10e. Optional integration not configured/unavailable -> 503 Service Unavailable
+    @ExceptionHandler(ServiceUnavailableException.class)
+    public ResponseEntity<ApiErrorResponse> handleServiceUnavailable(ServiceUnavailableException ex, WebRequest request) {
+        log.warn("Service unavailable: {}", ex.getMessage());
+        return buildError(HttpStatus.SERVICE_UNAVAILABLE, "Service Unavailable", ex.getMessage(), request);
     }
 
     // 11. Generic RuntimeException fallback (never leak internals) -> 500

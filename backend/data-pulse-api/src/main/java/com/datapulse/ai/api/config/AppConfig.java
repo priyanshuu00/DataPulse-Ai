@@ -20,13 +20,28 @@ public class AppConfig {
     @Bean
     public DatasetRepository datasetRepository(SpringDataDatasetRepository springDataRepository, 
                                                SpringDataDatasetVersionRepository versionRepository,
+                                               com.datapulse.ai.infrastructure.repository.SpringDataDatasetSchemaRepository schemaRepository,
                                                DatasetMapper mapper) {
-        return new PostgresDatasetRepository(springDataRepository, versionRepository, mapper);
+        return new PostgresDatasetRepository(springDataRepository, versionRepository, schemaRepository, mapper);
+    }
+
+    @Bean
+    public com.datapulse.ai.core.services.DatasetDeletionService datasetDeletionService(
+            DatasetRepository datasetRepository,
+            ObjectStoragePort storagePort) {
+        return new com.datapulse.ai.core.services.DatasetDeletionService(datasetRepository, storagePort);
     }
 
     @Bean
     public ObjectStoragePort objectStoragePort(S3Client s3Client, @Value("${storage.minio.endpoint}") String endpoint) {
         return new MinioStorageAdapter(s3Client, endpoint);
+    }
+
+    @Bean
+    public com.datapulse.ai.security.JwtService jwtService(
+            @Value("${JWT_SECRET:" + com.datapulse.ai.security.JwtService.DEV_SECRET + "}") String secret,
+            @Value("${JWT_TTL_SECONDS:86400}") long ttlSeconds) {
+        return new com.datapulse.ai.security.JwtService(secret, ttlSeconds);
     }
 
     @Bean

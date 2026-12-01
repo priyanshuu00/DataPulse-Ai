@@ -9,4 +9,6 @@ public interface ObjectStoragePort {
     InputStream openStream(StorageObject storageObject);
 
     InputStream openStream(String bucket, String objectKey);
+
+    void delete(StorageObject storageObject);
 }

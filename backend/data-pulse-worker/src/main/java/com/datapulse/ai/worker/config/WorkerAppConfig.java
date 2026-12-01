@@ -35,8 +35,9 @@ public class WorkerAppConfig {
     @Bean
     public DatasetRepository datasetRepository(SpringDataDatasetRepository springDataRepository, 
                                                SpringDataDatasetVersionRepository versionRepository,
+                                               SpringDataDatasetSchemaRepository schemaRepository,
                                                DatasetMapper mapper) {
-        return new PostgresDatasetRepository(springDataRepository, versionRepository, mapper);
+        return new PostgresDatasetRepository(springDataRepository, versionRepository, schemaRepository, mapper);
     }
 
     @Bean

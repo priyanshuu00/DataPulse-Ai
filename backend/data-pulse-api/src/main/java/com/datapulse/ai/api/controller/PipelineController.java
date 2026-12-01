@@ -4,6 +4,8 @@ import com.datapulse.ai.core.domain.Dataset;
 import com.datapulse.ai.core.domain.DatasetVersion;
 import com.datapulse.ai.core.domain.VersionStatus;
 import com.datapulse.ai.core.ports.DatasetRepository;
+import com.datapulse.ai.security.DatasetScope;
+import com.datapulse.ai.security.SecurityUtils;
 import com.datapulse.ai.shared.dto.DashboardSummaryResponse.ClusterHealthDto;
 import com.datapulse.ai.shared.dto.PipelineJobResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -42,10 +44,10 @@ public class PipelineController {
 
     @GetMapping("/jobs")
     public ResponseEntity<List<PipelineJobResponse>> getPipelineJobs() {
-        Map<UUID, String> datasetNames = datasetRepository.findAll().stream()
+        Map<UUID, String> datasetNames = DatasetScope.visibleDatasets(datasetRepository, SecurityUtils.currentUser()).stream()
                 .collect(Collectors.toMap(Dataset::id, Dataset::name, (a, b) -> a));
 
-        List<PipelineJobResponse> jobs = datasetRepository.findAllVersions().stream()
+        List<PipelineJobResponse> jobs = DatasetScope.visibleVersions(datasetRepository, SecurityUtils.currentUser()).stream()
                 .sorted(Comparator.comparing(DatasetVersion::createdAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .map(v -> {
                     String dsName = datasetNames.getOrDefault(v.datasetId(), "Dataset-" + v.datasetId().toString().substring(0, 8));
@@ -81,9 +83,12 @@ public class PipelineController {
 
     @GetMapping("/cluster")
     public ResponseEntity<ClusterHealthDto> getClusterHealth() {
-        long activeJobs = datasetRepository.countVersionsByStatus(VersionStatus.PROCESSING)
-                + datasetRepository.countVersionsByStatus(VersionStatus.UPLOADING)
-                + datasetRepository.countVersionsByStatus(VersionStatus.VALIDATING);
+        List<DatasetVersion> versions = DatasetScope.visibleVersions(datasetRepository, SecurityUtils.currentUser());
+        long activeJobs = versions.stream()
+                .filter(v -> v.status() == VersionStatus.PROCESSING
+                        || v.status() == VersionStatus.UPLOADING
+                        || v.status() == VersionStatus.VALIDATING)
+                .count();
 
         String sparkStatus = activeJobs > 0 ? "ACTIVE (" + activeJobs + " Running)" : "STANDBY";
 

@@ -372,5 +372,10 @@ class KafkaWorkerPipelineIntegrationTest {
             }
             return new ByteArrayInputStream(data);
         }
+
+        @Override
+        public void delete(StorageObject storageObject) {
+            files.remove(storageObject.objectKey());
+        }
     }
 }

@@ -2,17 +2,19 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Search, Filter, Plus, FileSpreadsheet, ArrowUpDown } from 'lucide-react';
+import { Search, Filter, Plus, FileSpreadsheet, ArrowUpDown, Trash2 } from 'lucide-react';
 import { datasetService } from '../../../services/dataset.service';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { TableSkeleton } from '../../../components/ui/Skeletons';
 import { EmptyState } from '../../../components/common/EmptyState';
+import { DeleteDatasetDialog } from './DeleteDatasetDialog';
 import Link from 'next/link';
 import { formatDate } from '../../../lib/utils';
 
 export function DatasetListView({ onOpenUpload }: { onOpenUpload: () => void }) {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string } | null>(null);
 
   const { data: datasets, isLoading, isError, refetch } = useQuery({
     queryKey: ['datasets'],
@@ -124,7 +126,9 @@ export function DatasetListView({ onOpenUpload }: { onOpenUpload: () => void }) 
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
-                {filteredDatasets.map((ds) => (
+                {filteredDatasets.map((ds) => {
+                  const isProcessing = ds.status === 'VALIDATING' || ds.status === 'PROCESSING';
+                  return (
                   <tr key={ds.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50">
                     <td className="p-3 font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                       <FileSpreadsheet className="h-4 w-4 text-blue-500 shrink-0" />
@@ -144,20 +148,41 @@ export function DatasetListView({ onOpenUpload }: { onOpenUpload: () => void }) 
                       <StatusBadge status={ds.status || 'READY'} />
                     </td>
                     <td className="p-3 text-right">
-                      <Link
-                        href={`/datasets/${ds.id}`}
-                        className="text-blue-600 hover:underline font-bold text-[11px]"
-                      >
-                        Inspect Details →
-                      </Link>
+                      <div className="inline-flex items-center gap-3">
+                        <Link
+                          href={`/datasets/${ds.id}`}
+                          className="text-blue-600 hover:underline font-bold text-[11px]"
+                        >
+                          Inspect Details →
+                        </Link>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ id: ds.id, name: ds.name })}
+                          disabled={isProcessing}
+                          title={isProcessing ? 'Processing in progress' : 'Delete dataset'}
+                          aria-label={`Delete ${ds.name}`}
+                          className="text-slate-400 hover:text-rose-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         )}
       </div>
+
+      {deleteTarget && (
+        <DeleteDatasetDialog
+          datasetId={deleteTarget.id}
+          datasetName={deleteTarget.name}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
     </div>
   );
 }

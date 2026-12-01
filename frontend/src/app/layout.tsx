@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import { QueryProvider } from '../components/providers/QueryProvider';
+import { AuthProvider } from '../components/providers/AuthProvider';
 import { Toaster } from 'sonner';
 
 const geistSans = Geist({
@@ -31,8 +32,10 @@ export default function RootLayout({
     >
       <body className="min-h-full flex flex-col bg-slate-950 text-slate-100 font-sans">
         <QueryProvider>
-          {children}
-          <Toaster position="bottom-right" theme="dark" richColors />
+          <AuthProvider>
+            {children}
+            <Toaster position="bottom-right" theme="dark" richColors />
+          </AuthProvider>
         </QueryProvider>
       </body>
     </html>

@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
+import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.HeadBucketRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
@@ -165,6 +166,36 @@ public class MinioStorageAdapter implements ObjectStoragePort {
             throw new ResourceNotFoundException("Bucket and objectKey cannot be null");
         }
         return openStreamInternal(bucket, objectKey, null);
+    }
+
+    @Override
+    public void delete(StorageObject storageObject) {
+        if (storageObject == null) {
+            return;
+        }
+        String bucket = storageObject.bucket();
+        String objectKey = storageObject.objectKey();
+
+        // S3/MinIO is best-effort: the object may only exist in the local fallback.
+        if (s3Client != null && bucket != null && objectKey != null) {
+            try {
+                s3Client.deleteObject(DeleteObjectRequest.builder().bucket(bucket).key(objectKey).build());
+            } catch (Exception ex) {
+                log.debug("MinIO deleteObject unavailable for bucket='{}', key='{}': {}", bucket, objectKey, ex.getMessage());
+            }
+        }
+
+        // Local fallback: honour the stored file:// URI, then the resolved candidate path.
+        try {
+            if (storageObject.uri() != null && storageObject.uri().startsWith("file:")) {
+                Files.deleteIfExists(Paths.get(URI.create(storageObject.uri())));
+            }
+            if (bucket != null && objectKey != null) {
+                Files.deleteIfExists(resolveLocalPath(bucket, objectKey));
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException("Failed to delete local storage object " + bucket + "/" + objectKey, ex);
+        }
     }
 
     private InputStream openStreamInternal(String bucket, String objectKey, String uri) {

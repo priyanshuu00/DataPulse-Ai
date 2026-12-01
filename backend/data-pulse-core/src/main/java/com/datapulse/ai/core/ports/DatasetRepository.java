@@ -24,6 +24,14 @@ public interface DatasetRepository {
     List<Dataset> findAll();
     void deleteById(UUID id);
 
+    default List<Dataset> findByOwnerId(UUID ownerId) {
+        return findAll().stream().filter(dataset -> ownerId.equals(dataset.ownerId())).toList();
+    }
+
+    default List<Dataset> findByOrganizationId(UUID organizationId) {
+        return findAll().stream().filter(dataset -> organizationId.equals(dataset.organizationId())).toList();
+    }
+
     default boolean updateVersionStatusConditionally(UUID versionId, VersionStatus newStatus, VersionStatus expectedStatus) {
         return false;
     }

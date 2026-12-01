@@ -20,14 +20,17 @@ public class PostgresDatasetRepository implements DatasetRepository {
 
     private final SpringDataDatasetRepository springDataRepository;
     private final SpringDataDatasetVersionRepository versionRepository;
+    private final SpringDataDatasetSchemaRepository schemaRepository;
     private final DatasetMapper mapper;
 
     public PostgresDatasetRepository(
             SpringDataDatasetRepository springDataRepository,
             SpringDataDatasetVersionRepository versionRepository,
+            SpringDataDatasetSchemaRepository schemaRepository,
             DatasetMapper mapper) {
         this.springDataRepository = springDataRepository;
         this.versionRepository = versionRepository;
+        this.schemaRepository = schemaRepository;
         this.mapper = mapper;
     }
 
@@ -72,15 +75,28 @@ public class PostgresDatasetRepository implements DatasetRepository {
     }
 
     @Override
+    public List<Dataset> findByOwnerId(UUID ownerId) {
+        return springDataRepository.findByOwnerId(ownerId)
+                .stream()
+                .map(mapper::toDomain)
+                .collect(Collectors.toList());
+    }
+
+    @Override
+    public List<Dataset> findByOrganizationId(UUID organizationId) {
+        return springDataRepository.findByOrganizationId(organizationId)
+                .stream()
+                .map(mapper::toDomain)
+                .collect(Collectors.toList());
+    }
+
+    @Override
     @Transactional
     public void deleteById(UUID id) {
-        // Soft delete dataset and cascade soft deletion to all associated versions
-        springDataRepository.findById(id).ifPresent(entity -> {
-            Instant now = Instant.now();
-            entity.setDeletedAt(now);
-            springDataRepository.save(entity);
-            versionRepository.softDeleteByDatasetId(id, now);
-        });
+        // FK-safe hard delete: column_metadata cascades from dataset_schemas, then versions, then dataset.
+        schemaRepository.deleteByDatasetId(id);
+        versionRepository.hardDeleteByDatasetId(id);
+        springDataRepository.deleteById(id);
     }
 
     @Override

@@ -9,15 +9,18 @@ import {
   Table as TableIcon,
   FileSpreadsheet,
   ChartSpline,
+  Trash2,
   ArrowLeft,
 } from 'lucide-react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { datasetService } from '../../../services/dataset.service';
 import { recommendationService } from '../../../services/recommendation.service';
 import { StatusBadge } from '../../../components/common/StatusBadge';
 import { ProcessingStatusStepper } from '../../uploads/components/ProcessingStatusStepper';
 import { SchemaViewer } from './SchemaViewer';
 import { DatasetVisualizeTab } from './DatasetVisualizeTab';
+import { DeleteDatasetDialog } from './DeleteDatasetDialog';
 import { RecommendationInspector } from '../../recommendations/components/RecommendationInspector';
 import { CardSkeleton, TableSkeleton } from '../../../components/ui/Skeletons';
 import { formatDate, formatBytes } from '../../../lib/utils';
@@ -27,6 +30,8 @@ type TabType = 'overview' | 'schema' | 'preview' | 'visualize' | 'versions' | 'a
 
 export function DatasetDetailView({ datasetId }: { datasetId: string }) {
   const [activeTab, setActiveTab] = useState<TabType>('overview');
+  const [showDelete, setShowDelete] = useState(false);
+  const router = useRouter();
 
   // Fetch Dataset Info
   const { data: dataset, isLoading: isDatasetLoading } = useQuery({
@@ -102,6 +107,7 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
   }
 
   const currentStatus: VersionStatus = latestVersion?.status || 'READY';
+  const isProcessing = currentStatus === 'VALIDATING' || currentStatus === 'PROCESSING';
 
   return (
     <div className="space-y-6">
@@ -119,6 +125,18 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
             <StatusBadge status={currentStatus} />
           </div>
           <p className="text-xs font-mono text-slate-500 mt-0.5">ID: {dataset.id}</p>
+        </div>
+        <div className="ml-auto">
+          <button
+            type="button"
+            onClick={() => setShowDelete(true)}
+            disabled={isProcessing}
+            title={isProcessing ? 'Processing in progress' : 'Delete dataset'}
+            className="inline-flex items-center gap-1.5 rounded-md border border-rose-500/30 px-2.5 py-1.5 text-[11px] font-mono text-rose-600 hover:bg-rose-500/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            Delete
+          </button>
         </div>
       </div>
 
@@ -371,6 +389,15 @@ export function DatasetDetailView({ datasetId }: { datasetId: string }) {
             <RecommendationInspector recommendations={recommendations || []} />
           )}
         </div>
+      )}
+
+      {showDelete && (
+        <DeleteDatasetDialog
+          datasetId={datasetId}
+          datasetName={dataset.name}
+          onClose={() => setShowDelete(false)}
+          onDeleted={() => router.push('/datasets')}
+        />
       )}
     </div>
   );

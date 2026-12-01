@@ -5,7 +5,11 @@ import com.datapulse.ai.core.domain.RuleRecommendation;
 import com.datapulse.ai.core.ports.DatasetRepository;
 import com.datapulse.ai.core.ports.DatasetSchemaRepositoryPort;
 import com.datapulse.ai.core.services.DataQualityRecommendationService;
+import com.datapulse.ai.security.AuthPrincipal;
+import com.datapulse.ai.security.DatasetScope;
+import com.datapulse.ai.security.SecurityUtils;
 import com.datapulse.ai.shared.dto.RuleRecommendationResponse;
+import com.datapulse.ai.shared.exception.ForbiddenException;
 import com.datapulse.ai.shared.exception.ResourceNotFoundException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -41,6 +45,9 @@ public class RecommendationsController {
         if (versionId != null) {
             datasetRepository.findVersionById(versionId)
                     .orElseThrow(() -> new ResourceNotFoundException("DatasetVersion", versionId));
+            if (!DatasetScope.canReadVersion(datasetRepository, SecurityUtils.currentUser(), versionId)) {
+                throw new ForbiddenException("You do not have access to this dataset");
+            }
             List<RuleRecommendation> rules = recommendationService.generateRecommendations(versionId);
             List<RuleRecommendationResponse> responses = rules.stream()
                     .map(this::mapToResponse)
@@ -48,7 +55,8 @@ public class RecommendationsController {
             return ResponseEntity.ok(responses);
         }
 
-        List<DatasetVersion> allVersions = datasetRepository.findAllVersions();
+        AuthPrincipal user = SecurityUtils.currentUser();
+        List<DatasetVersion> allVersions = DatasetScope.visibleVersions(datasetRepository, user);
         List<RuleRecommendationResponse> responses = new ArrayList<>();
 
         for (DatasetVersion v : allVersions) {
